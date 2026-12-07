@@ -1,0 +1,130 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  CHEF
+  ADMIN
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String?
+  oauthProvider String?
+  oauthId      String?
+  role         Role     @default(USER)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  recipes Recipe[]
+  reviews Review[]
+  orders  Order[]
+
+  @@index([role])
+  @@index([oauthProvider, oauthId])
+}
+
+model Recipe {
+  id          String   @id @default(cuid())
+  title       String
+  slug        String   @unique
+  description String
+  category    String
+  prepMinutes Int
+  priceCents  Int      @default(0)
+  imageUrl    String?
+  published   Boolean  @default(true)
+  authorId    String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  author      User               @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  ingredients RecipeIngredient[]
+  reviews     Review[]
+  orderItems  OrderItem[]
+
+  @@index([category, createdAt])
+  @@index([authorId])
+  @@index([published, prepMinutes])
+}
+
+// Normalized ingredient master table (3NF)
+model Ingredient {
+  id       String @id @default(cuid())
+  name     String @unique
+  unitType String
+
+  recipes RecipeIngredient[]
+}
+
+// Junction table with PK + composite FKs
+model RecipeIngredient {
+  recipeId     String
+  ingredientId String
+  quantity     Float
+  unit         String
+
+  recipe     Recipe     @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+
+  @@id([recipeId, ingredientId])
+  @@index([ingredientId])
+}
+
+model Review {
+  id        String   @id @default(cuid())
+  rating    Int
+  comment   String
+  recipeId  String
+  userId    String
+  createdAt DateTime @default(now())
+
+  recipe Recipe @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([recipeId, userId])
+  @@index([recipeId, rating])
+}
+
+model Order {
+  id              String      @id @default(cuid())
+  userId          String
+  totalCents      Int
+  status          OrderStatus @default(PENDING)
+  stripeSessionId String?     @unique
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  user  User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items OrderItem[]
+
+  @@index([userId, status])
+}
+
+model OrderItem {
+  id         String @id @default(cuid())
+  orderId    String
+  recipeId   String
+  quantity   Int
+  priceCents Int
+
+  order  Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  recipe Recipe @relation(fields: [recipeId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+}
